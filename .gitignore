@@ -1,2 +1,6 @@
 /target
 Cargo.lock
+
+# LibreTranslate portable build output/scratch (see buildLibtranslate.sh)
+/dist
+/.build
