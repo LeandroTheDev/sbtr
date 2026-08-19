@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -74,6 +74,46 @@ fn resolve_portable_exe(custom_path: Option<&str>) -> Option<PathBuf> {
     default_path.is_file().then_some(default_path)
 }
 
+/// The per-user data directory language models are stored under by default
+/// (`<this>/sbtr/libtranslate_packages`): `%APPDATA%` on Windows, otherwise
+/// `$XDG_DATA_HOME` or `$HOME/.local/share`.
+fn user_data_dir() -> Option<PathBuf> {
+    if cfg!(target_os = "windows") {
+        return std::env::var_os("APPDATA").map(PathBuf::from);
+    }
+
+    match std::env::var_os("XDG_DATA_HOME") {
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")),
+    }
+}
+
+/// Where downloaded language models are stored/read when the user hasn't
+/// overridden it with `--libreTranslatePackagesDir`. If the build shipped
+/// pre-bundled models right next to `exe` (`buildLibtranslate.sh --langs
+/// ...`), that folder is reused so the pre-bundle is actually found;
+/// otherwise models go to a per-user data directory instead of next to the
+/// executable, so they survive replacing/upgrading the portable build and
+/// can be shared across multiple sbtr installs.
+fn default_packages_dir(exe: &Path) -> PathBuf {
+    if let Some(bundled) = exe.parent().map(|dir| dir.join("packages")) {
+        let has_content = std::fs::read_dir(&bundled)
+            .map(|mut entries| entries.next().is_some())
+            .unwrap_or(false);
+        if has_content {
+            return bundled;
+        }
+    }
+
+    user_data_dir()
+        .map(|dir| dir.join("sbtr").join("libtranslate_packages"))
+        .unwrap_or_else(|| {
+            exe.parent()
+                .map(|dir| dir.join("packages"))
+                .unwrap_or_else(|| PathBuf::from("packages"))
+        })
+}
+
 /// Streams a child process's output stream to stdout, one line at a time,
 /// until `quiet` is flipped — after which lines are drained silently so the
 /// pipe never fills up and blocks the child.
@@ -105,11 +145,19 @@ where
 /// plain start, so callers should only set it when a language is actually
 /// missing — not passing it at all is what keeps a pure en/pt startup fast
 /// (see buildLibtranslate.sh).
+///
+/// `packages_dir`, if given, overrides where downloaded language models are
+/// stored/read from. Left unset, sbtr picks its own default (see
+/// `default_packages_dir`) and passes it explicitly via the
+/// `ARGOS_PACKAGES_DIR` env var — the frozen exe's own default (a `packages`
+/// folder next to itself, see `portable_main.py`) only applies via
+/// `setdefault`, so this always wins.
 pub async fn ensure_running(
     client: &reqwest::Client,
     api_url: &str,
     port: u16,
     portable_path: Option<&str>,
+    packages_dir: Option<&str>,
     langs: &str,
     force_update_models: bool,
 ) -> Result<Option<ManagedServer>, Box<dyn std::error::Error>> {
@@ -143,6 +191,21 @@ pub async fn ensure_running(
     if force_update_models {
         command.arg("--update-models");
     }
+
+    let packages_dir: PathBuf = match packages_dir {
+        Some(dir) => PathBuf::from(dir),
+        None => default_packages_dir(&exe),
+    };
+
+    if let Err(e) = std::fs::create_dir_all(&packages_dir) {
+        eprintln!(
+            "Warning: could not create language models directory {}: {e}",
+            packages_dir.display()
+        );
+    }
+
+    println!("Storing/reading language models at: {}", packages_dir.display());
+    command.env("ARGOS_PACKAGES_DIR", &packages_dir);
 
     let mut child = command
         .stdout(Stdio::piped())
@@ -201,9 +264,17 @@ mod tests {
         let api_url = "http://127.0.0.1:5099";
         let portable_path = concat!(env!("CARGO_MANIFEST_DIR"), "/dist/libretranslate");
 
-        let server = ensure_running(&client, api_url, 5099, Some(portable_path), "en,pt", false)
-            .await
-            .expect("server should start");
+        let server = ensure_running(
+            &client,
+            api_url,
+            5099,
+            Some(portable_path),
+            None,
+            "en,pt",
+            false,
+        )
+        .await
+        .expect("server should start");
         assert!(server.is_some());
 
         let response = client

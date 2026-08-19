@@ -190,6 +190,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &url,
                 DEFAULT_LOCAL_PORT,
                 args.libretranslate_path.as_deref(),
+                args.libretranslate_packages_dir.as_deref(),
                 &args.libretranslate_langs,
                 false,
             )
@@ -230,6 +231,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     &api_url,
                     DEFAULT_LOCAL_PORT,
                     args.libretranslate_path.as_deref(),
+                    args.libretranslate_packages_dir.as_deref(),
                     &langs_to_load,
                     true,
                 )

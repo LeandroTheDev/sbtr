@@ -6,6 +6,7 @@ pub struct CliArgs {
     pub libretranslate_api: Option<String>,
     pub libretranslate_key: Option<String>, // NOVO
     pub libretranslate_path: Option<String>,
+    pub libretranslate_packages_dir: Option<String>,
     pub libretranslate_langs: String,
     pub subtitle_index: Option<usize>,
     pub subtitle_lang: Option<String>,
@@ -18,6 +19,7 @@ const FLAGS_WITH_VALUE: &[&str] = &[
     "--libreTranslateApi",
     "--libreTranslateKey",
     "--libreTranslatePath",
+    "--libreTranslatePackagesDir",
     "--libreTranslateLangs",
     "--subtitleIndex",
     "--subtitleLang",
@@ -35,6 +37,7 @@ pub fn parse_args() -> CliArgs {
             [--libreTranslateApi <url>] \
             [--libreTranslateKey <key>] \
             [--libreTranslatePath <path to portable libretranslate>] \
+            [--libreTranslatePackagesDir <path to store downloaded language models>] \
             [--libreTranslateLangs <comma-separated language codes>] \
             [--subtitleIndex <0-based index>] \
             [--subtitleLang <language code, e.g. eng>] \
@@ -62,6 +65,7 @@ pub fn parse_args() -> CliArgs {
     let mut libretranslate_api = None;
     let mut libretranslate_key = None;
     let mut libretranslate_path = None;
+    let mut libretranslate_packages_dir = None;
     let mut libretranslate_langs = "en,pt".to_string();
     let mut subtitle_index = None;
     let mut subtitle_lang = None;
@@ -85,6 +89,7 @@ pub fn parse_args() -> CliArgs {
                     "--libreTranslateApi" => libretranslate_api = Some(value),
                     "--libreTranslateKey" => libretranslate_key = Some(value),
                     "--libreTranslatePath" => libretranslate_path = Some(value),
+                    "--libreTranslatePackagesDir" => libretranslate_packages_dir = Some(value),
                     "--libreTranslateLangs" => libretranslate_langs = value,
                     "--subtitleIndex" => match value.parse::<usize>() {
                         Ok(i) => subtitle_index = Some(i),
@@ -131,6 +136,7 @@ pub fn parse_args() -> CliArgs {
         libretranslate_api,
         libretranslate_key,
         libretranslate_path,
+        libretranslate_packages_dir,
         libretranslate_langs,
         subtitle_index,
         subtitle_lang,

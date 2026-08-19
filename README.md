@@ -10,6 +10,7 @@ program <video_path>
     [--libreTranslateApi <url>] 
     [--libreTranslateKey <key>]
     [--libreTranslatePath <path>]
+    [--libreTranslatePackagesDir <path>]
     [--libreTranslateLangs <codes>]
     [--subtitleIndex <0-based index>]
     [--subtitleLang <language code, e.g. eng>]
@@ -19,6 +20,16 @@ program <video_path>
 - `--libreTranslatePath <path>`: use a portable LibreTranslate build from a
   custom location instead of the default `libretranslate/` folder next to
   the sbtr executable.
+- `--libreTranslatePackagesDir <path>`: store/read downloaded language
+  models at a custom location instead of the default. By default that's
+  `%APPDATA%\sbtr\libtranslate_packages` on Windows, or
+  `$XDG_DATA_HOME/sbtr/libtranslate_packages` (usually
+  `~/.local/share/sbtr/libtranslate_packages`) on Linux/macOS — kept outside
+  the LibreTranslate build's own folder so models survive replacing/
+  upgrading that build, and can be shared across multiple sbtr installs.
+  If the build was made with `buildLibtranslate.sh --langs ...` and already
+  has pre-bundled models next to its executable, that folder is used
+  instead so the pre-bundle is actually found.
 - `--libreTranslateLangs <codes>`: comma-separated language codes to load
   when the local server starts (default `en,pt`); see `--load-only` in
   [LibreTranslate's docs](https://github.com/LibreTranslate/LibreTranslate).
