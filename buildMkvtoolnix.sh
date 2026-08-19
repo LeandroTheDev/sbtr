@@ -99,12 +99,14 @@ if [[ -z "$SEVENZIP_CMD" ]]; then
   exit 1
 fi
 
-echo "Extracting mkvmerge.exe and mkvextract.exe to $DIST_DIR..."
+echo "Extracting mkvmerge.exe, mkvextract.exe and license to $DIST_DIR..."
 rm -rf "$DIST_DIR"
 mkdir -p "$DIST_DIR"
-# 'e' (not 'x') discards the archive's internal folder structure, so the two
+# 'e' (not 'x') discards the archive's internal folder structure, so the
 # files land directly in $DIST_DIR regardless of how deep they're nested.
-"$SEVENZIP_CMD" e -y -o"$DIST_DIR" "$ARCHIVE_PATH" -r mkvmerge.exe mkvextract.exe >/dev/null
+# COPYING.txt (GPLv2) is required for redistribution, not just the binaries.
+"$SEVENZIP_CMD" e -y -o"$DIST_DIR" "$ARCHIVE_PATH" -r mkvmerge.exe mkvextract.exe COPYING.txt >/dev/null
+mv "$DIST_DIR/COPYING.txt" "$DIST_DIR/LICENSE.txt"
 
 if [[ ! -f "$DIST_DIR/mkvmerge.exe" ]]; then
   echo "Error: mkvmerge.exe not found after extraction, archive layout may have changed." >&2

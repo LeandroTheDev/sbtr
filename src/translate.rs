@@ -18,6 +18,13 @@ struct TranslateResponse {
     translated_text: Vec<String>,
 }
 
+// A single request translating the whole file gives no visibility into how
+// far along it is until it's done. Translating one line per request lets
+// sbtr report progress (line count + the subtitle timestamp reached) as
+// each one finishes — the per-request overhead is negligible next to the
+// time the model itself takes to translate a line.
+const CHUNK_SIZE: usize = 1;
+
 async fn translate_texts(
     api_url: &str,
     api_key: Option<&str>,
@@ -69,8 +76,18 @@ pub async fn translate_file(
     let format = SubtitleFormat::from_codec_id(codec_id);
     let parsed = subtitle_format::parse(&content, format);
 
-    let translated_texts =
-        translate_texts(api_url, api_key, &parsed.texts, source_lang, target_lang).await?;
+    let total = parsed.texts.len();
+    let mut translated_texts = Vec::with_capacity(total);
+
+    for chunk in parsed.texts.chunks(CHUNK_SIZE) {
+        let mut chunk_translated =
+            translate_texts(api_url, api_key, chunk, source_lang, target_lang).await?;
+        translated_texts.append(&mut chunk_translated);
+
+        let done = translated_texts.len();
+        let timestamp = parsed.times.get(done - 1).map(String::as_str).unwrap_or("?");
+        println!("Translated {done}/{total} lines (at {timestamp})...");
+    }
 
     std::fs::write(output_path, subtitle_format::render(&parsed, &translated_texts))?;
 

@@ -169,6 +169,8 @@ echo "Running PyInstaller..."
   --add-data "${STATIC_SRC}${DATA_SEP}libretranslate/static" \
   --add-data "${LOCALES_SRC}${DATA_SEP}libretranslate/locales"
 
+cp "$SUBMODULE_DIR/LICENSE" "$DIST_DIR/LICENSE.txt"
+
 if [[ -n "$LANGS" ]]; then
   echo "Pre-downloading language models: $LANGS"
   PACKAGES_DIR="$DIST_DIR/packages"

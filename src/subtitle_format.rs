@@ -31,6 +31,11 @@ pub struct ParsedSubtitle {
     ass_lines: Vec<String>,
     ass_dialogue: Vec<(usize, String)>,
     pub texts: Vec<String>,
+    /// Start timestamp per entry in `texts`, parallel to it — lets callers
+    /// report translation progress against the point in the subtitle
+    /// they're at, since a batch translation call gives no progress of its
+    /// own.
+    pub times: Vec<String>,
 }
 
 pub fn parse(content: &str, format: SubtitleFormat) -> ParsedSubtitle {
@@ -52,6 +57,7 @@ fn parse_srt(content: &str) -> ParsedSubtitle {
     let normalized = content.replace("\r\n", "\n");
     let mut headers = Vec::new();
     let mut texts = Vec::new();
+    let mut times = Vec::new();
 
     for block in normalized.split("\n\n") {
         let block = block.trim();
@@ -65,6 +71,7 @@ fn parse_srt(content: &str) -> ParsedSubtitle {
         };
 
         headers.push(format!("{index}\n{timing}"));
+        times.push(timing.split("-->").next().unwrap_or(timing).trim().to_string());
         texts.push(lines.collect::<Vec<_>>().join(" "));
     }
 
@@ -74,6 +81,7 @@ fn parse_srt(content: &str) -> ParsedSubtitle {
         ass_lines: Vec::new(),
         ass_dialogue: Vec::new(),
         texts,
+        times,
     }
 }
 
@@ -99,8 +107,12 @@ fn parse_ass(content: &str) -> ParsedSubtitle {
     let lines: Vec<String> = content.lines().map(str::to_string).collect();
     let mut dialogue = Vec::new();
     let mut texts = Vec::new();
+    let mut times = Vec::new();
     let mut in_events = false;
     let mut field_count = DEFAULT_ASS_FIELD_COUNT;
+    // Layer=0, Start=1 in the standard field order; overridden below if a
+    // Format line names "Start" at a different position.
+    let mut start_field_index = 1;
 
     for (i, line) in lines.iter().enumerate() {
         let trimmed = line.trim();
@@ -118,7 +130,12 @@ fn parse_ass(content: &str) -> ParsedSubtitle {
             // Text is always the last field regardless of custom ordering,
             // since it's the only one allowed to contain commas — so the
             // count is all we need, not the position of "Text" by name.
-            field_count = rest.split(',').count().max(1);
+            let fields: Vec<&str> = rest.split(',').map(str::trim).collect();
+            field_count = fields.len().max(1);
+            start_field_index = fields
+                .iter()
+                .position(|f| f.eq_ignore_ascii_case("start"))
+                .unwrap_or(1);
             continue;
         }
 
@@ -133,6 +150,7 @@ fn parse_ass(content: &str) -> ParsedSubtitle {
                 }
                 dialogue.push((i, prefix));
                 texts.push(text.to_string());
+                times.push(parts.get(start_field_index).copied().unwrap_or("?").to_string());
             }
         }
     }
@@ -143,6 +161,7 @@ fn parse_ass(content: &str) -> ParsedSubtitle {
         ass_lines: lines,
         ass_dialogue: dialogue,
         texts,
+        times,
     }
 }
 

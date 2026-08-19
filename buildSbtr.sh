@@ -105,6 +105,8 @@ else
   echo "will rely on mkvmerge/mkvextract being installed via the package manager."
 fi
 cp "$SCRIPT_DIR/README.md" "$RELEASE_DIR/" 2>/dev/null || true
+cp "$SCRIPT_DIR/LICENSE.md" "$RELEASE_DIR/" 2>/dev/null || true
+cp "$SCRIPT_DIR/THIRD-PARTY-LICENSES.md" "$RELEASE_DIR/" 2>/dev/null || true
 
 if [[ "$DO_ZIP" -eq 1 ]]; then
   find_python() {
