@@ -1,23 +1,32 @@
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use tokio::process::{Child, Command};
 
 use crate::mkvtoolnix::executable_name;
 
 const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
 const POLL_INTERVAL: Duration = Duration::from_millis(1500);
+const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Handle for a LibreTranslate process sbtr spawned itself. Killing it on
 /// drop keeps a one-shot subtitle translation from leaving a server behind.
 pub struct ManagedServer {
     child: Child,
+    // Flipped once the server is ready so the log forwarders stop printing
+    // LibreTranslate's per-sentence translation debug output — useful during
+    // startup, just noise once actual translation requests start.
+    quiet_after_startup: Arc<AtomicBool>,
 }
 
 impl Drop for ManagedServer {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        let _ = self.child.start_kill();
     }
 }
 
@@ -50,6 +59,23 @@ fn resolve_portable_exe(custom_path: Option<&str>) -> Option<PathBuf> {
     default_path.is_file().then_some(default_path)
 }
 
+/// Streams a child process's output stream to stdout, one line at a time,
+/// until `quiet` is flipped — after which lines are drained silently so the
+/// pipe never fills up and blocks the child.
+fn forward_output<R>(stream: R, quiet: Arc<AtomicBool>)
+where
+    R: AsyncRead + Unpin + Send + 'static,
+{
+    tokio::spawn(async move {
+        let mut lines = BufReader::new(stream).lines();
+        while let Ok(Some(line)) = lines.next_line().await {
+            if !quiet.load(Ordering::Relaxed) {
+                println!("[libretranslate] {line}");
+            }
+        }
+    });
+}
+
 /// Ensures a LibreTranslate instance is reachable at `api_url`. If one is
 /// already running there (the user's own, or left over from another sbtr
 /// process), it's reused as-is. Otherwise sbtr spawns the portable build
@@ -73,25 +99,50 @@ pub async fn ensure_running(
          sbtr executable, or pass --libreTranslateApi/--libreTranslatePath explicitly.",
     )?;
 
-    println!("Starting local translation server ({})...", exe.display());
+    println!(
+        "Starting local translation server ({}, languages: {langs})...",
+        exe.display()
+    );
 
-    let child = Command::new(&exe)
+    // --update-models is deliberately not passed here: it makes
+    // LibreTranslate hit the network to check for package updates before it
+    // starts serving, which stalls startup (looking "stuck") for no benefit
+    // when the requested languages are already bundled — see
+    // buildLibtranslate.sh.
+    let mut child = Command::new(&exe)
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
         .args(["--load-only", langs])
-        .arg("--update-models")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
 
-    let mut server = ManagedServer { child };
-    let deadline = Instant::now() + STARTUP_TIMEOUT;
+    let quiet_after_startup = Arc::new(AtomicBool::new(false));
+    forward_output(child.stdout.take().unwrap(), quiet_after_startup.clone());
+    forward_output(child.stderr.take().unwrap(), quiet_after_startup.clone());
+
+    let mut server = ManagedServer {
+        child,
+        quiet_after_startup,
+    };
+    let start = Instant::now();
+    let deadline = start + STARTUP_TIMEOUT;
+    let mut next_progress_at = start + PROGRESS_INTERVAL;
 
     while Instant::now() < deadline {
         if is_healthy(client, api_url).await {
+            println!("Local translation server is ready.");
+            server.quiet_after_startup.store(true, Ordering::Relaxed);
             return Ok(Some(server));
         }
         if let Some(status) = server.child.try_wait()? {
             return Err(format!("Local translation server exited early with {status}").into());
+        }
+        if Instant::now() >= next_progress_at {
+            println!(
+                "Still waiting for the local translation server to become ready ({}s elapsed)...",
+                start.elapsed().as_secs()
+            );
+            next_progress_at += PROGRESS_INTERVAL;
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }

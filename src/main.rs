@@ -2,11 +2,12 @@ mod cli;
 mod local_translate_server;
 mod mkvtoolnix;
 mod subtitle;
+mod subtitle_format;
 mod translate;
 
 use local_translate_server::ensure_running;
 use mkvtoolnix::{resolve_mkvextract_path, resolve_mkvmerge_path};
-use subtitle::select_and_extract_subtitle;
+use subtitle::{select_and_extract_subtitle, ExtractedSubtitle};
 use translate::translate_file;
 
 const DEFAULT_LOCAL_PORT: u16 = 5000;
@@ -23,7 +24,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let video_path: String = args.video_path;
 
-    let subtitle_path: Option<String> =
+    let subtitle: Option<ExtractedSubtitle> =
         select_and_extract_subtitle(&mkvmerge, &mkvextract, &video_path);
 
     let client = reqwest::Client::new();
@@ -47,17 +48,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
-    match subtitle_path {
-        Some(path) => {
+    match subtitle {
+        Some(ExtractedSubtitle { path, codec_id }) => {
+            println!("Translating {path} (this can take a while for long files)...");
             translate_file(
                 &api_url,
                 args.libretranslate_key.as_deref(),
                 &path,
                 "translated.srt",
+                &codec_id,
                 "en",
                 "pt",
             )
             .await?;
+            println!("Translation complete: wrote translated.srt");
         }
         None => {
             eprintln!("No subtitle was extracted.");

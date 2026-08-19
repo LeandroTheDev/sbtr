@@ -23,11 +23,16 @@ struct TrackProperties {
     codec_id: Option<String>,
 }
 
+pub struct ExtractedSubtitle {
+    pub path: String,
+    pub codec_id: String,
+}
+
 pub fn select_and_extract_subtitle(
     mkvmerge_path: &Path,
     mkvextract_path: &Path,
     video_path: &str,
-) -> Option<String> {
+) -> Option<ExtractedSubtitle> {
     let video_absolute = match fs::canonicalize(video_path) {
         Ok(path) => path,
         Err(_) => {
@@ -149,5 +154,12 @@ pub fn select_and_extract_subtitle(
 
     println!("Subtitle extracted successfully: {}", output_file);
 
-    Some(output_file)
+    Some(ExtractedSubtitle {
+        path: output_file,
+        codec_id: selected_track
+            .properties
+            .codec_id
+            .clone()
+            .unwrap_or_default(),
+    })
 }
