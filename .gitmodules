@@ -1,0 +1,3 @@
+[submodule "src-libtranslate"]
+	path = src-libtranslate
+	url = https://github.com/LibreTranslate/LibreTranslate
