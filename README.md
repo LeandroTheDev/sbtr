@@ -81,12 +81,6 @@ always using the 2nd subtitle track (0-based index) of each:
 sbtr **/*.mkv --subtitleIndex 1 --sourceLang en --targetLang pt
 ```
 
-Translate to a language not bundled by default (e.g. French) — the model
-is downloaded automatically on first use:
-```
-sbtr movie.mkv --sourceLang en --targetLang fr
-```
-
 ## Dependencies
 
 ### Linux
