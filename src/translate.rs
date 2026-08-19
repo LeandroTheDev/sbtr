@@ -12,6 +12,7 @@ struct TranslateRequest<'a> {
 
 #[derive(Deserialize)]
 struct TranslateResponse {
+    #[serde(rename = "translatedText")]
     translated_text: String,
 }
 

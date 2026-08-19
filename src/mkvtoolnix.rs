@@ -35,7 +35,21 @@ fn resolve_binary(binary: &str, custom_path: Option<&str>) -> Option<PathBuf> {
         }
     }
 
-    None
+    bundled_path(binary)
+}
+
+/// Falls back to the portable MKVToolNix build shipped in the release
+/// bundle's `mkvtoolnix/` folder, next to the sbtr executable (see
+/// buildMkvtoolnix.sh). Lets an average user run sbtr with no MKVToolNix
+/// install of their own.
+fn bundled_path(binary: &str) -> Option<PathBuf> {
+    let candidate = std::env::current_exe()
+        .ok()?
+        .parent()?
+        .join("mkvtoolnix")
+        .join(executable_name(binary));
+
+    candidate.exists().then_some(candidate)
 }
 
 pub(crate) fn executable_name(binary: &str) -> String {

@@ -74,14 +74,27 @@ find_python_313() {
 }
 
 PYTHON_CMD="$(find_python_313)"
+USE_UV_VENV=0
+
 if [[ -z "$PYTHON_CMD" ]]; then
   if command -v py >/dev/null 2>&1; then
+    # Windows Python launcher.
     echo "Python 3.13 not found, installing via the Python launcher..."
     py install 3.13
     PYTHON_CMD="py -3.13"
+  elif command -v uv >/dev/null 2>&1; then
+    # uv (https://docs.astral.sh/uv/) fetches a standalone Python build with
+    # no system install/root needed — the closest Linux/macOS equivalent of
+    # the Windows launcher above. Most distros' default python3 is already
+    # too new for ctranslate2 (the same problem as this machine's system
+    # Python), so this is the path non-Windows builds are expected to take.
+    echo "Python 3.13 not found, fetching it via uv..."
+    uv python install 3.13
+    USE_UV_VENV=1
   else
     echo "Error: Python 3.13 is required (ctranslate2 does not yet support newer versions)." >&2
-    echo "Install it and make it available as 'python3.13', or install the Windows Python launcher (py)." >&2
+    echo "Install it as 'python3.13' (e.g. via pyenv, or a deadsnakes-style package)," >&2
+    echo "or install uv (https://docs.astral.sh/uv/) and re-run — it can fetch Python 3.13 on its own." >&2
     exit 1
   fi
 fi
@@ -90,7 +103,11 @@ mkdir -p "$BUILD_DIR"
 
 if [[ ! -d "$VENV_DIR" ]]; then
   echo "Creating build venv (Python 3.13)..."
-  $PYTHON_CMD -m venv "$VENV_DIR"
+  if [[ "$USE_UV_VENV" -eq 1 ]]; then
+    uv venv --python 3.13 "$VENV_DIR"
+  else
+    $PYTHON_CMD -m venv "$VENV_DIR"
+  fi
 fi
 
 if [[ -f "$VENV_DIR/Scripts/python.exe" ]]; then

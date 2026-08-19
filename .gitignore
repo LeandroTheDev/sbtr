@@ -4,3 +4,6 @@ Cargo.lock
 # LibreTranslate portable build output/scratch (see buildLibtranslate.sh)
 /dist
 /.build
+
+# Final sbtr release bundle (see buildSbtr.sh)
+/release

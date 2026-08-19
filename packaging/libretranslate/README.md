@@ -26,8 +26,21 @@ one folder that just runs.
   **Python 3.13** — building with 3.14+ fails at runtime with
   `IndexError: list index out of range` (no models loaded) because the
   native wheel resolution silently falls back to nothing installable.
-  `buildLibtranslate.sh` installs 3.13 automatically via the `py` launcher
-  if it's missing (Windows); on Linux/macOS make sure `python3.13` is on PATH.
+  `buildLibtranslate.sh` gets 3.13 automatically: via the `py` launcher on
+  Windows, or via [uv](https://docs.astral.sh/uv/) (`uv python install 3.13`)
+  on Linux/macOS if `python3.13` isn't already on PATH — most distros' default
+  `python3` is already too new, the same problem as a stock Windows install.
+
+## Platform status
+
+Only built and tested on Windows so far. The script is written to be
+cross-platform (it branches on venv layout to pick `;` vs `:` for
+`--add-data` and the `.exe` suffix), and there's nothing in the PyInstaller
+invocation itself that's Windows-specific, but the Linux/macOS path
+(`--collect-all` correctly picking up ctranslate2/onnxruntime's `.so` files,
+the frozen binary actually running, glibc compatibility across distros) has
+not been verified end to end. Treat a first Linux build as needing a real
+test run, not as a known-working path.
 
 ## Build
 
