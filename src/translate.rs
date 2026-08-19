@@ -18,6 +18,32 @@ struct TranslateResponse {
     translated_text: Vec<String>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct LanguageInfo {
+    pub code: String,
+    pub name: String,
+}
+
+/// Queries the translation server for the languages it currently has loaded
+/// (via `--libreTranslateLangs`/`--load-only`), used to drive the
+/// interactive source/target language prompt when neither is given on the
+/// command line.
+pub async fn fetch_languages(
+    client: &reqwest::Client,
+    api_url: &str,
+) -> Result<Vec<LanguageInfo>, Box<dyn std::error::Error>> {
+    let endpoint = format!("{}/languages", api_url.trim_end_matches('/'));
+    let response = client.get(endpoint).send().await?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Translation server returned {status}: {body}").into());
+    }
+
+    Ok(response.json::<Vec<LanguageInfo>>().await?)
+}
+
 // A single request translating the whole file gives no visibility into how
 // far along it is until it's done. Translating one line per request lets
 // sbtr report progress (line count + the subtitle timestamp reached) as

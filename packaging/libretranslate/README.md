@@ -57,17 +57,22 @@ This will:
    lexilang, langdetect) and `--add-data` for LibreTranslate's own
    templates/static/locales, none of which PyInstaller's import-graph
    analysis discovers on its own.
-3. Boot the frozen exe briefly with `--load-only en,pt --update-models` to
-   pre-download the default language pair into `dist/libretranslate/packages`
-   so the shipped build works fully offline out of the box.
+3. If `--langs` was given a non-empty value, boot the frozen exe briefly
+   with `--load-only <langs> --update-models` to pre-download those models
+   into `dist/libretranslate/packages` so the shipped build works fully
+   offline out of the box for that pair. Skipped by default (see below).
 4. Zip the result to `dist/libretranslate-portable.zip`, ready to upload as
    a release asset.
 
-Output: `dist/libretranslate/` (~415 MB with en<->pt models included).
+Output: `dist/libretranslate/` (a lean build with no models is a few tens of
+MB; each pre-bundled language pair via `--langs` adds to that).
 
-Pass `--langs ""` to skip the pre-download step and ship a lean build that
-fetches models on first use instead (see below), or `--no-zip` to skip
-producing the archive.
+By default no language is pre-downloaded — sbtr fetches whatever pair it
+needs the first time it's actually used (see "Downloading additional
+languages at runtime" below), which keeps the release archive small at the
+cost of requiring internet on that first run. Pass e.g. `--langs en,pt` to
+bundle a pair up front instead and skip that first-run download for it, or
+`--no-zip` to skip producing the archive.
 
 ## How portability is achieved
 
@@ -115,5 +120,5 @@ sbtr needing to know anything about how/where models are stored.
 - Windows-only build as tested; the same approach should work on Linux with
   `--onedir` PyInstaller output (untested here) — the README's Arch Linux
   install path would need its own build.
-- Package size scales with number of language pairs bundled ahead of time;
-  the default build only bundles en<->pt to match sbtr's current use case.
+- Package size scales with number of language pairs bundled ahead of time
+  via `--langs`; the default build bundles none.

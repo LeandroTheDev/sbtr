@@ -6,12 +6,13 @@ mod subtitle_format;
 mod translate;
 
 use std::collections::HashSet;
+use std::io::{self, Write};
 use std::path::Path;
 
 use local_translate_server::ensure_running;
 use mkvtoolnix::{resolve_mkvextract_path, resolve_mkvmerge_path};
 use subtitle::{select_and_extract_subtitle, ExtractedSubtitle, SubtitleSelector};
-use translate::translate_file;
+use translate::{fetch_languages, translate_file, LanguageInfo};
 
 const DEFAULT_LOCAL_PORT: u16 = 5000;
 
@@ -80,6 +81,84 @@ fn output_path_for(video_path: &str) -> String {
     }
 }
 
+/// Prompts the user to pick a language: either the index of an already-loaded
+/// one from `languages`, or any other plausible-looking code (e.g. "fr",
+/// "zh") that isn't loaded yet — the caller downloads it before translating.
+/// Re-prompts on input that matches neither shape.
+fn prompt_for_language(languages: &[LanguageInfo], prompt: &str) -> String {
+    loop {
+        print!("{prompt}");
+        io::stdout().flush().ok();
+
+        let mut input = String::new();
+        if io::stdin().read_line(&mut input).is_err() {
+            continue;
+        }
+
+        let selection = input.trim();
+
+        if let Ok(index) = selection.parse::<usize>() {
+            match languages.get(index) {
+                Some(lang) => return lang.code.clone(),
+                None => {
+                    eprintln!("Index out of range.");
+                    continue;
+                }
+            }
+        }
+
+        let code = selection.to_lowercase();
+        let looks_like_a_language_code = (2..=5).contains(&code.len())
+            && code.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
+
+        if looks_like_a_language_code {
+            return code;
+        }
+
+        eprintln!(
+            "Invalid selection. Enter a number from the list above, or a language code \
+            like \"fr\" or \"zh\"."
+        );
+    }
+}
+
+/// Resolves the source/target translation languages. Values given via
+/// --sourceLang/--targetLang are used as-is; anything missing is filled in
+/// by asking the user interactively. `languages` (what the translation
+/// server currently has loaded) is shown as a menu, but the user can also
+/// type a code that isn't in it — the caller is responsible for downloading
+/// that language before translating.
+fn resolve_languages(
+    languages: &[LanguageInfo],
+    source_lang: Option<String>,
+    target_lang: Option<String>,
+) -> (String, String) {
+    if let (Some(source), Some(target)) = (&source_lang, &target_lang) {
+        return (source.clone(), target.clone());
+    }
+
+    println!("\nLanguages currently loaded:\n");
+    for (index, lang) in languages.iter().enumerate() {
+        println!("{}: {} ({})", index, lang.name, lang.code);
+    }
+    println!(
+        "\nAny other language code (e.g. \"fr\", \"zh\") also works — it will be \
+        downloaded automatically if it isn't loaded yet."
+    );
+
+    let source = match source_lang {
+        Some(source) => source,
+        None => prompt_for_language(languages, "\nSelect the source language (index or code): "),
+    };
+
+    let target = match target_lang {
+        Some(target) => target,
+        None => prompt_for_language(languages, "Select the target language (index or code): "),
+    };
+
+    (source, target)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: cli::CliArgs = cli::parse_args();
@@ -102,7 +181,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Only manage a local server when the user didn't point sbtr at an
     // explicit API (e.g. the public https://libretranslate.com/) — that
     // case is already handled entirely by translate_file.
-    let (api_url, _managed_server) = match &args.libretranslate_api {
+    let (api_url, mut managed_server) = match &args.libretranslate_api {
         Some(url) => (url.clone(), None),
         None => {
             let url = format!("http://127.0.0.1:{DEFAULT_LOCAL_PORT}");
@@ -112,6 +191,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 DEFAULT_LOCAL_PORT,
                 args.libretranslate_path.as_deref(),
                 &args.libretranslate_langs,
+                false,
             )
             .await?;
             (url, managed)
@@ -123,6 +203,50 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         (None, Some(lang)) => SubtitleSelector::Lang(lang),
         (None, None) => SubtitleSelector::Interactive,
     };
+
+    let loaded_languages = fetch_languages(&client, &api_url).await?;
+    let (source_lang, target_lang) =
+        resolve_languages(&loaded_languages, args.source_lang, args.target_lang);
+
+    let is_loaded = |code: &str| {
+        loaded_languages
+            .iter()
+            .any(|l| l.code.eq_ignore_ascii_case(code))
+    };
+
+    if !is_loaded(&source_lang) || !is_loaded(&target_lang) {
+        match managed_server.take() {
+            Some(server) => {
+                println!(
+                    "\n\"{source_lang}\"/\"{target_lang}\" isn't loaded yet — downloading the \
+                    missing language model(s) now (requires internet, this can take a while)..."
+                );
+                server.shutdown().await;
+
+                let langs_to_load =
+                    format!("{},{source_lang},{target_lang}", args.libretranslate_langs);
+                managed_server = ensure_running(
+                    &client,
+                    &api_url,
+                    DEFAULT_LOCAL_PORT,
+                    args.libretranslate_path.as_deref(),
+                    &langs_to_load,
+                    true,
+                )
+                .await?;
+            }
+            None => {
+                eprintln!(
+                    "Error: the translation server at {api_url} does not have \"{source_lang}\" \
+                    and/or \"{target_lang}\" loaded, and sbtr isn't managing that server itself, \
+                    so it can't download the missing model(s). Load them on that server yourself, \
+                    or drop --libreTranslateApi so sbtr can manage a local server that downloads \
+                    on demand."
+                );
+                std::process::exit(1);
+            }
+        }
+    }
 
     let total = video_paths.len();
     for (index, video_path) in video_paths.iter().enumerate() {
@@ -143,8 +267,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     &path,
                     &output_path,
                     &codec_id,
-                    "en",
-                    "pt",
+                    &source_lang,
+                    &target_lang,
                 )
                 .await?;
                 println!("Translation complete: wrote {output_path}");
@@ -154,6 +278,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+
+    // Kept alive until here so a managed server survives for the whole
+    // batch; dropping it now stops the process it spawned, if any.
+    drop(managed_server);
 
     Ok(())
 }

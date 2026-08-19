@@ -9,6 +9,8 @@ pub struct CliArgs {
     pub libretranslate_langs: String,
     pub subtitle_index: Option<usize>,
     pub subtitle_lang: Option<String>,
+    pub source_lang: Option<String>,
+    pub target_lang: Option<String>,
 }
 
 const FLAGS_WITH_VALUE: &[&str] = &[
@@ -19,6 +21,8 @@ const FLAGS_WITH_VALUE: &[&str] = &[
     "--libreTranslateLangs",
     "--subtitleIndex",
     "--subtitleLang",
+    "--sourceLang",
+    "--targetLang",
 ];
 
 pub fn parse_args() -> CliArgs {
@@ -33,7 +37,9 @@ pub fn parse_args() -> CliArgs {
             [--libreTranslatePath <path to portable libretranslate>] \
             [--libreTranslateLangs <comma-separated language codes>] \
             [--subtitleIndex <0-based index>] \
-            [--subtitleLang <language code, e.g. eng>]\n\
+            [--subtitleLang <language code, e.g. eng>] \
+            [--sourceLang <language code, e.g. en>] \
+            [--targetLang <language code, e.g. pt>]\n\
             \n\
             <video_path_or_pattern> also accepts glob patterns, e.g. *.mkv, video?.mkv, \
             [ab]*.mkv or **/*.mkv — this works even on Windows/cmd/PowerShell, where the \
@@ -43,7 +49,11 @@ pub fn parse_args() -> CliArgs {
             to translate interactively. --subtitleIndex picks a fixed track position for \
             every video processed; --subtitleLang picks the first track matching that \
             language tag instead (useful when track order varies between files). If both \
-            are given, --subtitleIndex takes precedence."
+            are given, --subtitleIndex takes precedence.\n\
+            \n\
+            --sourceLang/--targetLang pick the translation language pair. If either is \
+            omitted, sbtr asks interactively which languages to use, listing what the \
+            translation server has available."
         );
         std::process::exit(1);
     }
@@ -55,6 +65,8 @@ pub fn parse_args() -> CliArgs {
     let mut libretranslate_langs = "en,pt".to_string();
     let mut subtitle_index = None;
     let mut subtitle_lang = None;
+    let mut source_lang = None;
+    let mut target_lang = None;
 
     // Track which argument slots belong to a recognized flag (and its value)
     // so everything left over can be treated as a video path/pattern,
@@ -82,6 +94,8 @@ pub fn parse_args() -> CliArgs {
                         }
                     },
                     "--subtitleLang" => subtitle_lang = Some(value),
+                    "--sourceLang" => source_lang = Some(value),
+                    "--targetLang" => target_lang = Some(value),
                     _ => unreachable!(),
                 }
             }
@@ -120,5 +134,7 @@ pub fn parse_args() -> CliArgs {
         libretranslate_langs,
         subtitle_index,
         subtitle_lang,
+        source_lang,
+        target_lang,
     }
 }

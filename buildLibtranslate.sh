@@ -8,10 +8,12 @@
 #   ./buildLibtranslate.sh [--langs en,pt] [--no-zip]
 #
 #   --langs   Comma-separated language codes to pre-download models for, so
-#             the shipped build works fully offline out of the box. Pass
-#             --langs "" to skip this and ship a lean build instead — the
-#             frozen exe can still fetch any language pair on demand later
-#             via: libretranslate(.exe) --load-only <codes> --update-models
+#             the shipped build works fully offline out of the box for that
+#             pair. Empty by default — sbtr downloads whatever language
+#             pair it needs on first use instead (requires internet then),
+#             which is what keeps the release archive small. Pass e.g.
+#             --langs en,pt to bundle a pair up front and skip that
+#             first-run download for it.
 #   --no-zip  Skip zipping dist/libretranslate into a release archive.
 #
 # Requires: the src-libtranslate submodule (git submodule update --init) and
@@ -23,7 +25,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
-LANGS="en,pt"
+LANGS=""
 DO_ZIP=1
 
 while [[ $# -gt 0 ]]; do

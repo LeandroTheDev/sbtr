@@ -11,6 +11,9 @@ use crate::mkvtoolnix::executable_name;
 
 const HEALTH_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(120);
+// Downloading a new language model needs a much longer allowance than a
+// plain startup — model archives can be tens to hundreds of MB.
+const DOWNLOAD_STARTUP_TIMEOUT: Duration = Duration::from_secs(600);
 const POLL_INTERVAL: Duration = Duration::from_millis(1500);
 const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 
@@ -27,6 +30,18 @@ pub struct ManagedServer {
 impl Drop for ManagedServer {
     fn drop(&mut self) {
         let _ = self.child.start_kill();
+    }
+}
+
+impl ManagedServer {
+    /// Stops the server and waits for the process to fully exit, so the port
+    /// is guaranteed free before a caller starts a replacement (e.g. to
+    /// reload with a different `--load-only` language set). Plain `drop`
+    /// only requests the kill without waiting, which would race a following
+    /// `ensure_running` call.
+    pub async fn shutdown(mut self) {
+        let _ = self.child.start_kill();
+        let _ = self.child.wait().await;
     }
 }
 
@@ -82,12 +97,21 @@ where
 /// shipped next to its own executable (or at `portable_path`, if given) and
 /// waits for it to come up. The returned handle must be kept alive for as
 /// long as translation is needed; dropping it stops the spawned server.
+///
+/// `force_update_models` passes `--update-models` through to LibreTranslate,
+/// which makes it check its package index and download any of `langs` that
+/// aren't installed yet (e.g. the user picked a language not in the
+/// pre-bundled set). This requires internet access and is slower than a
+/// plain start, so callers should only set it when a language is actually
+/// missing — not passing it at all is what keeps a pure en/pt startup fast
+/// (see buildLibtranslate.sh).
 pub async fn ensure_running(
     client: &reqwest::Client,
     api_url: &str,
     port: u16,
     portable_path: Option<&str>,
     langs: &str,
+    force_update_models: bool,
 ) -> Result<Option<ManagedServer>, Box<dyn std::error::Error>> {
     if is_healthy(client, api_url).await {
         return Ok(None);
@@ -99,19 +123,28 @@ pub async fn ensure_running(
          sbtr executable, or pass --libreTranslateApi/--libreTranslatePath explicitly.",
     )?;
 
-    println!(
-        "Starting local translation server ({}, languages: {langs})...",
-        exe.display()
-    );
+    if force_update_models {
+        println!(
+            "Starting local translation server ({}, downloading missing language model(s) for: {langs})...",
+            exe.display()
+        );
+    } else {
+        println!(
+            "Starting local translation server ({}, languages: {langs})...",
+            exe.display()
+        );
+    }
 
-    // --update-models is deliberately not passed here: it makes
-    // LibreTranslate hit the network to check for package updates before it
-    // starts serving, which stalls startup (looking "stuck") for no benefit
-    // when the requested languages are already bundled — see
-    // buildLibtranslate.sh.
-    let mut child = Command::new(&exe)
+    let mut command = Command::new(&exe);
+    command
         .args(["--host", "127.0.0.1", "--port", &port.to_string()])
-        .args(["--load-only", langs])
+        .args(["--load-only", langs]);
+
+    if force_update_models {
+        command.arg("--update-models");
+    }
+
+    let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
@@ -125,7 +158,12 @@ pub async fn ensure_running(
         quiet_after_startup,
     };
     let start = Instant::now();
-    let deadline = start + STARTUP_TIMEOUT;
+    let deadline = start
+        + if force_update_models {
+            DOWNLOAD_STARTUP_TIMEOUT
+        } else {
+            STARTUP_TIMEOUT
+        };
     let mut next_progress_at = start + PROGRESS_INTERVAL;
 
     while Instant::now() < deadline {
@@ -163,7 +201,7 @@ mod tests {
         let api_url = "http://127.0.0.1:5099";
         let portable_path = concat!(env!("CARGO_MANIFEST_DIR"), "/dist/libretranslate");
 
-        let server = ensure_running(&client, api_url, 5099, Some(portable_path), "en,pt")
+        let server = ensure_running(&client, api_url, 5099, Some(portable_path), "en,pt", false)
             .await
             .expect("server should start");
         assert!(server.is_some());
