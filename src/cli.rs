@@ -1,65 +1,103 @@
 use std::env;
 
 pub struct CliArgs {
-    pub video_path: String,
+    pub video_patterns: Vec<String>,
     pub mkvtoolnix_path: Option<String>,
     pub libretranslate_api: Option<String>,
     pub libretranslate_key: Option<String>, // NOVO
     pub libretranslate_path: Option<String>,
     pub libretranslate_langs: String,
+    pub subtitle_index: Option<usize>,
+    pub subtitle_lang: Option<String>,
 }
+
+const FLAGS_WITH_VALUE: &[&str] = &[
+    "--mkvtoolnixPath",
+    "--libreTranslateApi",
+    "--libreTranslateKey",
+    "--libreTranslatePath",
+    "--libreTranslateLangs",
+    "--subtitleIndex",
+    "--subtitleLang",
+];
 
 pub fn parse_args() -> CliArgs {
     let args: Vec<String> = env::args().collect();
 
     if args.len() < 2 {
         eprintln!(
-            "Usage: program <video_path> \
+            "Usage: program <video_path_or_pattern> [<video_path_or_pattern> ...] \
             [--mkvtoolnixPath <path>] \
             [--libreTranslateApi <url>] \
             [--libreTranslateKey <key>] \
             [--libreTranslatePath <path to portable libretranslate>] \
-            [--libreTranslateLangs <comma-separated language codes>]"
+            [--libreTranslateLangs <comma-separated language codes>] \
+            [--subtitleIndex <0-based index>] \
+            [--subtitleLang <language code, e.g. eng>]\n\
+            \n\
+            <video_path_or_pattern> also accepts glob patterns, e.g. *.mkv, video?.mkv, \
+            [ab]*.mkv or **/*.mkv — this works even on Windows/cmd/PowerShell, where the \
+            shell itself does not expand \"*\".\n\
+            \n\
+            By default, when a video has more than one subtitle track sbtr asks which one \
+            to translate interactively. --subtitleIndex picks a fixed track position for \
+            every video processed; --subtitleLang picks the first track matching that \
+            language tag instead (useful when track order varies between files). If both \
+            are given, --subtitleIndex takes precedence."
         );
         std::process::exit(1);
     }
 
-    let video_path = args[1].clone();
-
     let mut mkvtoolnix_path = None;
     let mut libretranslate_api = None;
     let mut libretranslate_key = None;
-
-    if let Some(index) = args.iter().position(|arg| arg == "--mkvtoolnixPath") {
-        if let Some(path) = args.get(index + 1) {
-            mkvtoolnix_path = Some(path.clone());
-        }
-    }
-
-    if let Some(index) = args.iter().position(|arg| arg == "--libreTranslateApi") {
-        if let Some(url) = args.get(index + 1) {
-            libretranslate_api = Some(url.clone());
-        }
-    }
-
-    if let Some(index) = args.iter().position(|arg| arg == "--libreTranslateKey") {
-        if let Some(key) = args.get(index + 1) {
-            libretranslate_key = Some(key.clone());
-        }
-    }
-
     let mut libretranslate_path = None;
-    if let Some(index) = args.iter().position(|arg| arg == "--libreTranslatePath") {
-        if let Some(path) = args.get(index + 1) {
-            libretranslate_path = Some(path.clone());
+    let mut libretranslate_langs = "en,pt".to_string();
+    let mut subtitle_index = None;
+    let mut subtitle_lang = None;
+
+    // Track which argument slots belong to a recognized flag (and its value)
+    // so everything left over can be treated as a video path/pattern,
+    // regardless of how the shell ordered or expanded them.
+    let mut consumed = vec![false; args.len()];
+    consumed[0] = true; // program name
+
+    for flag in FLAGS_WITH_VALUE {
+        if let Some(index) = args.iter().position(|arg| arg == flag) {
+            consumed[index] = true;
+            if let Some(value) = args.get(index + 1) {
+                consumed[index + 1] = true;
+                let value = value.clone();
+                match *flag {
+                    "--mkvtoolnixPath" => mkvtoolnix_path = Some(value),
+                    "--libreTranslateApi" => libretranslate_api = Some(value),
+                    "--libreTranslateKey" => libretranslate_key = Some(value),
+                    "--libreTranslatePath" => libretranslate_path = Some(value),
+                    "--libreTranslateLangs" => libretranslate_langs = value,
+                    "--subtitleIndex" => match value.parse::<usize>() {
+                        Ok(i) => subtitle_index = Some(i),
+                        Err(_) => {
+                            eprintln!("Error: --subtitleIndex expects a non-negative integer, got \"{value}\".");
+                            std::process::exit(1);
+                        }
+                    },
+                    "--subtitleLang" => subtitle_lang = Some(value),
+                    _ => unreachable!(),
+                }
+            }
         }
     }
 
-    let mut libretranslate_langs = "en,pt".to_string();
-    if let Some(index) = args.iter().position(|arg| arg == "--libreTranslateLangs") {
-        if let Some(langs) = args.get(index + 1) {
-            libretranslate_langs = langs.clone();
-        }
+    let video_patterns: Vec<String> = args
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !consumed[*index])
+        .map(|(_, arg)| arg.clone())
+        .collect();
+
+    if video_patterns.is_empty() {
+        eprintln!("Error: no video path or pattern provided.");
+        std::process::exit(1);
     }
 
     if let Some(api) = &libretranslate_api {
@@ -74,11 +112,13 @@ pub fn parse_args() -> CliArgs {
     }
 
     CliArgs {
-        video_path,
+        video_patterns,
         mkvtoolnix_path,
         libretranslate_api,
         libretranslate_key,
         libretranslate_path,
         libretranslate_langs,
+        subtitle_index,
+        subtitle_lang,
     }
 }

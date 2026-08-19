@@ -28,10 +28,20 @@ pub struct ExtractedSubtitle {
     pub codec_id: String,
 }
 
+/// How to pick a subtitle track when a video has more than one. `Index` and
+/// `Lang` let batch runs (multiple videos in one invocation) skip the
+/// interactive prompt entirely.
+pub enum SubtitleSelector<'a> {
+    Index(usize),
+    Lang(&'a str),
+    Interactive,
+}
+
 pub fn select_and_extract_subtitle(
     mkvmerge_path: &Path,
     mkvextract_path: &Path,
     video_path: &str,
+    selector: &SubtitleSelector,
 ) -> Option<ExtractedSubtitle> {
     let video_absolute = match fs::canonicalize(video_path) {
         Ok(path) => path,
@@ -107,25 +117,56 @@ pub fn select_and_extract_subtitle(
         );
     }
 
-    print!("\nSelect subtitle index to translate: ");
-    io::stdout().flush().ok()?;
-
-    let mut input = String::new();
-    io::stdin().read_line(&mut input).ok()?;
-
-    let selected_index: usize = match input.trim().parse() {
-        Ok(i) => i,
-        Err(_) => {
-            eprintln!("Invalid selection.");
-            return None;
+    let selected_track: &&Track = match selector {
+        SubtitleSelector::Index(index) => match subtitles.get(*index) {
+            Some(t) => t,
+            None => {
+                eprintln!(
+                    "Error: --subtitleIndex {index} is out of range for \"{video_path}\" \
+                    ({} subtitle track(s) found).",
+                    subtitles.len()
+                );
+                return None;
+            }
+        },
+        SubtitleSelector::Lang(lang) => {
+            match subtitles.iter().find(|t| {
+                t.properties
+                    .language
+                    .as_deref()
+                    .is_some_and(|l| l.eq_ignore_ascii_case(lang))
+            }) {
+                Some(t) => t,
+                None => {
+                    eprintln!(
+                        "Error: no subtitle track with language \"{lang}\" found in \"{video_path}\"."
+                    );
+                    return None;
+                }
+            }
         }
-    };
+        SubtitleSelector::Interactive => {
+            print!("\nSelect subtitle index to translate: ");
+            io::stdout().flush().ok()?;
 
-    let selected_track = match subtitles.get(selected_index) {
-        Some(t) => t,
-        None => {
-            eprintln!("Selection out of range.");
-            return None;
+            let mut input = String::new();
+            io::stdin().read_line(&mut input).ok()?;
+
+            let selected_index: usize = match input.trim().parse() {
+                Ok(i) => i,
+                Err(_) => {
+                    eprintln!("Invalid selection.");
+                    return None;
+                }
+            };
+
+            match subtitles.get(selected_index) {
+                Some(t) => t,
+                None => {
+                    eprintln!("Selection out of range.");
+                    return None;
+                }
+            }
         }
     };
 
