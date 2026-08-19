@@ -1,11 +1,15 @@
 mod cli;
+mod local_translate_server;
 mod mkvtoolnix;
 mod subtitle;
 mod translate;
 
+use local_translate_server::ensure_running;
 use mkvtoolnix::{resolve_mkvextract_path, resolve_mkvmerge_path};
 use subtitle::select_and_extract_subtitle;
 use translate::translate_file;
+
+const DEFAULT_LOCAL_PORT: u16 = 5000;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -22,9 +26,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let subtitle_path: Option<String> =
         select_and_extract_subtitle(&mkvmerge, &mkvextract, &video_path);
 
-    let api_url = args
-        .libretranslate_api
-        .unwrap_or_else(|| "http://localhost:5000".to_string());
+    let client = reqwest::Client::new();
+
+    // Only manage a local server when the user didn't point sbtr at an
+    // explicit API (e.g. the public https://libretranslate.com/) — that
+    // case is already handled entirely by translate_file.
+    let (api_url, _managed_server) = match &args.libretranslate_api {
+        Some(url) => (url.clone(), None),
+        None => {
+            let url = format!("http://127.0.0.1:{DEFAULT_LOCAL_PORT}");
+            let managed = ensure_running(
+                &client,
+                &url,
+                DEFAULT_LOCAL_PORT,
+                args.libretranslate_path.as_deref(),
+                &args.libretranslate_langs,
+            )
+            .await?;
+            (url, managed)
+        }
+    };
 
     match subtitle_path {
         Some(path) => {

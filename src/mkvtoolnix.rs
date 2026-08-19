@@ -38,7 +38,7 @@ fn resolve_binary(binary: &str, custom_path: Option<&str>) -> Option<PathBuf> {
     None
 }
 
-fn executable_name(binary: &str) -> String {
+pub(crate) fn executable_name(binary: &str) -> String {
     #[cfg(target_os = "windows")]
     {
         format!("{}.exe", binary)

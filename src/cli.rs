@@ -5,6 +5,8 @@ pub struct CliArgs {
     pub mkvtoolnix_path: Option<String>,
     pub libretranslate_api: Option<String>,
     pub libretranslate_key: Option<String>, // NOVO
+    pub libretranslate_path: Option<String>,
+    pub libretranslate_langs: String,
 }
 
 pub fn parse_args() -> CliArgs {
@@ -15,7 +17,9 @@ pub fn parse_args() -> CliArgs {
             "Usage: program <video_path> \
             [--mkvtoolnixPath <path>] \
             [--libreTranslateApi <url>] \
-            [--libreTranslateKey <key>]"
+            [--libreTranslateKey <key>] \
+            [--libreTranslatePath <path to portable libretranslate>] \
+            [--libreTranslateLangs <comma-separated language codes>]"
         );
         std::process::exit(1);
     }
@@ -44,6 +48,20 @@ pub fn parse_args() -> CliArgs {
         }
     }
 
+    let mut libretranslate_path = None;
+    if let Some(index) = args.iter().position(|arg| arg == "--libreTranslatePath") {
+        if let Some(path) = args.get(index + 1) {
+            libretranslate_path = Some(path.clone());
+        }
+    }
+
+    let mut libretranslate_langs = "en,pt".to_string();
+    if let Some(index) = args.iter().position(|arg| arg == "--libreTranslateLangs") {
+        if let Some(langs) = args.get(index + 1) {
+            libretranslate_langs = langs.clone();
+        }
+    }
+
     if let Some(api) = &libretranslate_api {
         let normalized = api.trim_end_matches('/');
 
@@ -60,5 +78,7 @@ pub fn parse_args() -> CliArgs {
         mkvtoolnix_path,
         libretranslate_api,
         libretranslate_key,
+        libretranslate_path,
+        libretranslate_langs,
     }
 }
