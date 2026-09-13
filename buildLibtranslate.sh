@@ -106,7 +106,7 @@ mkdir -p "$BUILD_DIR"
 if [[ ! -d "$VENV_DIR" ]]; then
   echo "Creating build venv (Python 3.13)..."
   if [[ "$USE_UV_VENV" -eq 1 ]]; then
-    uv venv --python 3.13 "$VENV_DIR"
+    uv venv --python 3.13 --seed "$VENV_DIR"
   else
     $PYTHON_CMD -m venv "$VENV_DIR"
   fi

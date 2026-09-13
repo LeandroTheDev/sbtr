@@ -146,6 +146,9 @@ pub fn select_and_extract_subtitle(
             }
         }
         SubtitleSelector::Interactive => {
+            if subtitles.len() == 1 {
+                &subtitles[0]
+            } else {
             print!("\nSelect subtitle index to translate: ");
             io::stdout().flush().ok()?;
 
@@ -166,6 +169,7 @@ pub fn select_and_extract_subtitle(
                     eprintln!("Selection out of range.");
                     return None;
                 }
+            }
             }
         }
     };

@@ -29,7 +29,7 @@ fn expand_video_paths(patterns: &[String]) -> Vec<String> {
     for pattern in patterns {
         let is_glob = pattern.contains(|c| matches!(c, '*' | '?' | '['));
 
-        if !is_glob {
+        if !is_glob || Path::new(pattern).exists() {
             if seen.insert(pattern.clone()) {
                 paths.push(pattern.clone());
             }
